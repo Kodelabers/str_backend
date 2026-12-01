@@ -379,6 +379,17 @@ public class SubjectProfileService {
         return address.isEmpty() ? null : address;
     }
 
+    /**
+     * Županija prebivališta osobe po registru, istim izvođenjem kao za obrazac i GO-1 — za
+     * ograničen pristup po županiji ({@code AccessRestrictionService}).
+     *
+     * @return prazno kad je registar ne poznaje, nije dostupan ili se županija ne može odrediti
+     */
+    public Optional<String> residenceCounty(String oib) {
+        return quietly("person", () -> subjectRegistry.findByOib(oib))
+                .map(s -> countyOf(s.county(), s.municipalityCode(), s.municipality()));
+    }
+
     /** Županija iz izvora, inače iz šifre općine (egzaktno), inače iz naziva općine. */
     private String countyOf(String county, String municipalityCode, String municipality) {
         if (known(county)) {

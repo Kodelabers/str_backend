@@ -42,4 +42,13 @@ class AccessCheckControllerTest {
     void unrestricted_everythingAllowed(String identifier) {
         assertThat(check(false, identifier)).isTrue();
     }
+
+    @Test
+    void countyMode_anyValidOibGoesToNias_foreignDenied() {
+        AccessCheckController controller = new AccessCheckController(new AccessRestrictionService(
+                new AccessRestrictionProperties(true, Set.of(ALLOWED), "Splitsko-dalmatinska županija")));
+
+        assertThat(controller.check(new AccessCheckRequest("12345678903")).allowed()).isTrue();
+        assertThat(controller.check(new AccessCheckRequest("AB1234567")).allowed()).isFalse();
+    }
 }

@@ -63,6 +63,26 @@ class SubjectProfileServiceTest {
     }
 
     @Test
+    void residenceCounty_fromMunicipalityCode() {
+        when(registry.findByOib(OIB)).thenReturn(Optional.of(new RegistrySubject(OIB, "PERO", "PERIĆ", null,
+                "Vukovarska", "11", "Split", "21000", "SPLIT", "2810", null, SubjectDataSource.OIB_REGISTAR)));
+        when(countyResolver.countyOfMunicipalityCode("2810")).thenReturn(Optional.of("Splitsko-dalmatinska županija"));
+
+        assertThat(service.residenceCounty(OIB)).contains("Splitsko-dalmatinska županija");
+    }
+
+    @Test
+    void residenceCounty_unknownOrRegistryDown_empty() {
+        when(registry.findByOib(OIB)).thenReturn(Optional.of(oibRegistrySubject()));
+        when(countyResolver.countyOfMunicipalityCode(any())).thenReturn(Optional.empty());
+        when(countyResolver.countyOf(any())).thenReturn(Optional.empty());
+        assertThat(service.residenceCounty(OIB)).isEmpty();
+
+        when(registry.findByOib(OIB)).thenThrow(new ExternalRegistryException("OIB", "down"));
+        assertThat(service.residenceCounty(OIB)).isEmpty();
+    }
+
+    @Test
     void niasNameWins_overRegistryName() {
         when(registry.findByOib(OIB)).thenReturn(Optional.of(oibRegistrySubject()));
 

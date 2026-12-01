@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,5 +66,58 @@ class AccessRestrictionServiceTest {
         assertThatThrownBy(s::requireForeignAccessAllowed)
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    private static AccessRestrictionService countyService(String configured, Optional<String> residence) {
+        return new AccessRestrictionService(
+                new AccessRestrictionProperties(true, Set.of(ALLOWED), configured), oib -> residence);
+    }
+
+    @Test
+    void countyMode_replacesOibList_everyOibMayGoToNias() {
+        AccessRestrictionService s = countyService("Splitsko-dalmatinska županija", Optional.empty());
+
+        assertThat(s.isCountyMode()).isTrue();
+        assertThat(s.isOibAllowed(OTHER)).isTrue();
+        assertThat(s.isOibAllowed(null)).isFalse();
+        assertThat(s.isForeignAccessAllowed()).isFalse();
+    }
+
+    @Test
+    void countyMode_matchesResidenceCounty_tolerantToSpelling() {
+        assertThat(countyService("Splitsko-dalmatinska županija", Optional.of("Splitsko-dalmatinska županija"))
+                .isResidenceCountyAllowed(OTHER)).isTrue();
+        assertThat(countyService("SPLITSKO-DALMATINSKA", Optional.of("Splitsko-dalmatinska županija"))
+                .isResidenceCountyAllowed(OTHER)).isTrue();
+        assertThat(countyService("splitsko dalmatinska zupanija", Optional.of("Splitsko-dalmatinska županija"))
+                .isResidenceCountyAllowed(OTHER)).isTrue();
+        // Env pročitan u krivom kodiranju (UTF-8 bajtovi kao Latin-1).
+        assertThat(countyService("Splitsko-dalmatinska Å¾upanija", Optional.of("Splitsko-dalmatinska županija"))
+                .isResidenceCountyAllowed(OTHER)).isTrue();
+        assertThat(countyService("Splitsko-dalmatinska", Optional.of("SPLITSKO-DALMATINSKA ŽUPANIJA"))
+                .isResidenceCountyAllowed(OTHER)).isTrue();
+        // Druga županija i dalje ne prolazi.
+        assertThat(countyService("Splitsko-dalmatinska", Optional.of("Šibensko-kninska županija"))
+                .isResidenceCountyAllowed(OTHER)).isFalse();
+    }
+
+    @Test
+    void countyMode_otherOrUnknownCounty_denied() {
+        assertThat(countyService("Splitsko-dalmatinska županija", Optional.of("Grad Zagreb"))
+                .isResidenceCountyAllowed(OTHER)).isFalse();
+        // OIB sustav nedostupan ili bez adrese → odbijeno.
+        assertThat(countyService("Splitsko-dalmatinska županija", Optional.empty())
+                .isResidenceCountyAllowed(OTHER)).isFalse();
+        assertThat(countyService("Splitsko-dalmatinska županija", Optional.of("Splitsko-dalmatinska županija"))
+                .isResidenceCountyAllowed(null)).isFalse();
+    }
+
+    @Test
+    void blankCounty_meansOibListMode() {
+        AccessRestrictionService s = countyService("  ", Optional.empty());
+
+        assertThat(s.isCountyMode()).isFalse();
+        assertThat(s.isOibAllowed(OTHER)).isFalse();
+        assertThat(s.isOibAllowed(ALLOWED)).isTrue();
     }
 }
