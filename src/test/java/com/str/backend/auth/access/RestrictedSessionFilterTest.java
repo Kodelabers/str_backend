@@ -16,8 +16,10 @@ import org.springframework.security.saml2.provider.service.authentication.Saml2A
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -103,5 +105,98 @@ class RestrictedSessionFilterTest {
         run(true, null);
         assertThat(session.isInvalid()).isFalse();
         assertThat(chain.getRequest()).isNotNull();
+    }
+
+    // --- Županija prebivališta ---
+
+    private static final String SDZ = "Splitsko-dalmatinska županija";
+
+    private final AtomicInteger countyLookups = new AtomicInteger();
+
+    private MockHttpServletResponse runCounty(String uri, Authentication auth, Optional<String> residence)
+            throws Exception {
+        request.setRequestURI(uri);
+        request.setSession(session);
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new RestrictedSessionFilter(new AccessRestrictionService(
+                new AccessRestrictionProperties(true, Set.of(ALLOWED), SDZ),
+                oib -> {
+                    countyLookups.incrementAndGet();
+                    return residence;
+                }))
+                .doFilter(request, response, chain);
+        return response;
+    }
+
+    @Test
+    void county_residentOfAllowedCounty_keptAndRememberedInSession() throws Exception {
+        Authentication auth = niasSession("12345678903");
+
+        runCounty("/api/auth/me", auth, Optional.of(SDZ));
+
+        assertKept(auth);
+        assertThat(session.getAttribute(RestrictedSessionFilter.COUNTY_CHECKED_OIB)).isEqualTo("12345678903");
+        assertThat(countyLookups).hasValue(1);
+    }
+
+    @Test
+    void county_rememberedOib_noSecondLookup() throws Exception {
+        session.setAttribute(RestrictedSessionFilter.COUNTY_CHECKED_OIB, "12345678903");
+        Authentication auth = niasSession("12345678903");
+
+        runCounty("/api/auth/me", auth, Optional.empty());
+
+        assertKept(auth);
+        assertThat(countyLookups).hasValue(0);
+    }
+
+    @Test
+    void county_rememberedForOtherOib_checkedAgain() throws Exception {
+        session.setAttribute(RestrictedSessionFilter.COUNTY_CHECKED_OIB, ALLOWED);
+
+        MockHttpServletResponse response = runCounty("/api/auth/me", niasSession("12345678903"), Optional.of("Grad Zagreb"));
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(countyLookups).hasValue(1);
+    }
+
+    @Test
+    void county_otherCounty_api403WithCode_sessionInvalidated_chainStopped() throws Exception {
+        MockHttpServletResponse response = runCounty("/api/auth/me", niasSession("12345678903"), Optional.of("Grad Zagreb"));
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(response.getContentAsString()).contains("\"detail\":\"access.restricted\"");
+        assertThat(session.isInvalid()).isTrue();
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        // Ne smije dalje kao anoniman: frontend bi na 401 ponovo pokrenuo NIAS prijavu (SSO → petlja).
+        assertThat(chain.getRequest()).isNull();
+    }
+
+    @Test
+    void county_unknown_denied() throws Exception {
+        MockHttpServletResponse response = runCounty("/api/nias/subject", niasSession("12345678903"), Optional.empty());
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void county_deniedBrowserNavigation_redirectedToDeniedPage() throws Exception {
+        // Povratak s FINA navigacijske trake: puna navigacija preglednika, iako pod /api/.
+        request.addHeader("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+        MockHttpServletResponse response = runCounty("/api/nias/acting-subject/change-entity",
+                niasSession("12345678903"), Optional.of("Grad Zagreb"));
+
+        assertThat(response.getRedirectedUrl()).isEqualTo(AccessRestrictionService.DENIED_PATH);
+        assertThat(chain.getRequest()).isNull();
+    }
+
+    @Test
+    void county_foreignSession_stillTerminated() throws Exception {
+        runCounty("/api/lessor/profile", foreignSession(), Optional.of(SDZ));
+
+        assertTerminated();
+        assertThat(countyLookups).hasValue(0);
     }
 }
