@@ -1,5 +1,7 @@
 package com.str.backend.auth.nias;
 
+import com.str.backend.auth.access.AccessRestrictionProperties;
+import com.str.backend.auth.access.AccessRestrictionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -76,7 +78,8 @@ class NiasReturnToTest {
     void successHandler_redirectsToRememberedPath() throws Exception {
         NiasSamlProperties props = new NiasSamlProperties(true, null, null, null, null, null, null, null,
                 "https://str-test-eturizam.gov.hr/new-registration-number", null, null, null);
-        AuthenticationSuccessHandler handler = new NiasSamlConfig().authenticationSuccessHandler(props, null);
+        AuthenticationSuccessHandler handler = new NiasSamlConfig().authenticationSuccessHandler(props, null,
+                new AccessRestrictionService(new AccessRestrictionProperties(false, null)));
         TestingAuthenticationToken auth = new TestingAuthenticationToken("user", "n/a");
 
         MockHttpServletRequest withPath = new MockHttpServletRequest();

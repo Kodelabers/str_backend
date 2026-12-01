@@ -1,9 +1,13 @@
 package com.str.backend.auth.nias;
 
+import com.str.backend.auth.access.AccessRestrictionConfig;
+import com.str.backend.auth.access.AccessRestrictionService;
+import com.str.backend.auth.access.RestrictedSessionFilter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -12,6 +16,7 @@ import org.springframework.security.saml2.provider.service.registration.RelyingP
 import org.springframework.security.saml2.provider.service.web.authentication.OpenSaml4AuthenticationRequestResolver;
 import org.springframework.security.saml2.provider.service.web.authentication.logout.Saml2LogoutRequestResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
@@ -22,6 +27,7 @@ import java.net.URI;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "nias.saml.enabled", havingValue = "true")
 @EnableConfigurationProperties(NiasSamlProperties.class)
+@Import(AccessRestrictionConfig.class)
 public class NiasSecurityConfig {
 
     /** API pozivi — bez sesije dobivaju 401 umjesto preusmjerenja na NIAS prijavu. */
@@ -37,7 +43,8 @@ public class NiasSecurityConfig {
             AuthenticationFailureHandler niasAuthenticationFailureHandler,
             RelyingPartyRegistrationRepository registrations,
             Saml2LogoutRequestResolver niasLogoutRequestResolver,
-            NiasSamlProperties props) throws Exception {
+            NiasSamlProperties props,
+            AccessRestrictionService accessRestriction) throws Exception {
 
         String logoutPath = URI.create(props.sloUrl()).getPath();
 
@@ -62,6 +69,9 @@ public class NiasSecurityConfig {
                         .requestMatchers(NavigationBarService.CHANGE_ENTITY_PATH)
                         .permitAll()
                         .anyRequest().authenticated())
+                // Ograničen pristup: sesiju koja ga više nema prekida prije autorizacije, pa API
+                // dobije 401, a ponovna NIAS prijava završi na stranici odbijenog pristupa.
+                .addFilterBefore(new RestrictedSessionFilter(accessRestriction), AnonymousAuthenticationFilter.class)
                 // API bez sesije → 401, ne 302 na /saml2/authenticate/nias. saml2Login bi inače
                 // preusmjeravao i API pozive, pa bi fetch pratio preusmjerenje i završio na HTML-u
                 // NIAS-a ili na CORS grešci, a frontend ne bi mogao razlikovati „nisi prijavljen" od
