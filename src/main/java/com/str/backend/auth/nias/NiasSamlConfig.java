@@ -1,5 +1,6 @@
 package com.str.backend.auth.nias;
 
+import com.str.backend.auth.access.AccessRestrictionService;
 import org.opensaml.saml.saml2.core.AuthnRequest;
 import org.opensaml.saml.saml2.core.Conditions;
 import org.opensaml.saml.saml2.core.LogoutRequest;
@@ -178,8 +179,22 @@ public class NiasSamlConfig {
 
     @Bean
     public AuthenticationSuccessHandler authenticationSuccessHandler(
-            NiasSamlProperties props, NiasSessionRegistry sessionRegistry) {
+            NiasSamlProperties props, NiasSessionRegistry sessionRegistry,
+            AccessRestrictionService accessRestriction) {
         return (request, response, authentication) -> {
+            // Ograničen pristup: odlučuje OIB iz assertiona, ne onaj upisan na početnoj. Sesija
+            // je već spremljena (filter je sprema prije success handlera), pa je se poništava.
+            if (!accessRestriction.isOibAllowed(NiasOibExtractor.extractOib(authentication).orElse(null))) {
+                log.warn("NIAS prijava odbijena: OIB nije na popisu dopuštenih");
+                SecurityContextHolder.clearContext();
+                jakarta.servlet.http.HttpSession session = request.getSession(false);
+                if (session != null) {
+                    session.invalidate();
+                }
+                response.sendRedirect(NiasReturnTo.target(props.successRedirectUrl(),
+                        AccessRestrictionService.DENIED_PATH));
+                return;
+            }
             if (authentication instanceof Saml2Authentication) {
                 Saml2Authentication saml2Auth = (Saml2Authentication) authentication;
                 String samlResponse = saml2Auth.getSaml2Response();

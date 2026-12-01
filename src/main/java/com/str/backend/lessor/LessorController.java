@@ -3,6 +3,7 @@ package com.str.backend.lessor;
 import com.str.backend.address.CountryEntity;
 import com.str.backend.address.CountryRepository;
 import com.str.backend.auth.LessorPrincipal;
+import com.str.backend.auth.access.AccessRestrictionService;
 import com.str.backend.captcha.AltchaService;
 import com.str.backend.categorization.CategorizationDecisionRequest;
 import com.str.backend.categorization.CategorizationDecisionResponse;
@@ -51,6 +52,7 @@ public class LessorController {
     private final ReissueService reissueService;
     private final CategorizationDecisionService categorizationDecisionService;
     private final SuspensionObjectionService suspensionObjectionService;
+    private final AccessRestrictionService accessRestriction;
 
     public LessorController(LessorRegistrationService registrationService,
                             LessorRepository lessorRepository,
@@ -61,7 +63,8 @@ public class LessorController {
                             AltchaService altchaService,
                             ReissueService reissueService,
                             CategorizationDecisionService categorizationDecisionService,
-                            SuspensionObjectionService suspensionObjectionService) {
+                            SuspensionObjectionService suspensionObjectionService,
+                            AccessRestrictionService accessRestriction) {
         this.registrationService = registrationService;
         this.lessorRepository = lessorRepository;
         this.lessorDocumentRepository = lessorDocumentRepository;
@@ -72,6 +75,7 @@ public class LessorController {
         this.reissueService = reissueService;
         this.categorizationDecisionService = categorizationDecisionService;
         this.suspensionObjectionService = suspensionObjectionService;
+        this.accessRestriction = accessRestriction;
     }
 
     @PostMapping(value = "/registerLessor", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -80,6 +84,7 @@ public class LessorController {
             @Valid @ModelAttribute LessorRegistrationRequest req,
             @RequestHeader(value = "X-Altcha", required = false) String altcha)
             throws IOException {
+        accessRestriction.requireForeignAccessAllowed();
         altchaService.verifyOrThrow(altcha);
         return registrationService.register(req);
     }
@@ -91,6 +96,8 @@ public class LessorController {
      */
     @GetMapping("/lessor/email-check")
     public ResponseEntity<Void> checkEmail(@RequestParam String email) {
+        // Dio registracije stranaca: dok je ona zatvorena, ne otkriva ni zauzete račune.
+        accessRestriction.requireForeignAccessAllowed();
         boolean taken = lessorRepository.findByUsername(email.trim().toLowerCase()).isPresent();
         return taken
                 ? ResponseEntity.status(HttpStatus.CONFLICT).build()

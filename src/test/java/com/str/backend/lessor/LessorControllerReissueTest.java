@@ -1,6 +1,7 @@
 package com.str.backend.lessor;
 
 import com.str.backend.address.CountryRepository;
+import com.str.backend.auth.access.AccessRestrictionService;
 import com.str.backend.auth.LessorPrincipal;
 import com.str.backend.captcha.AltchaService;
 import com.str.backend.categorization.CategorizationDecisionService;
@@ -63,6 +64,7 @@ class LessorControllerReissueTest {
     @MockBean ReissueService reissueService;
     @MockBean CategorizationDecisionService categorizationDecisionService;
     @MockBean SuspensionObjectionService suspensionObjectionService;
+    @MockBean AccessRestrictionService accessRestrictionService;
 
     @Test
     void prefill_returnsFormShape_forOwnLessor() throws Exception {

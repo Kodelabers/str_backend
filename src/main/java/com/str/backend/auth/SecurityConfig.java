@@ -1,9 +1,13 @@
 package com.str.backend.auth;
 
+import com.str.backend.auth.access.AccessRestrictionConfig;
+import com.str.backend.auth.access.AccessRestrictionService;
+import com.str.backend.auth.access.RestrictedSessionFilter;
 import com.str.backend.auth.internal.InternalAccessService;
 import com.str.backend.auth.internal.InternalRoleAuthorizationManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -18,6 +22,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
@@ -28,6 +33,7 @@ import java.util.Set;
 import static org.springframework.security.web.util.matcher.AntPathRequestMatcher.antMatcher;
 
 @Configuration(proxyBeanMethods = false)
+@Import(AccessRestrictionConfig.class)
 public class SecurityConfig {
 
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
@@ -63,7 +69,8 @@ public class SecurityConfig {
     @Bean
     @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   InternalAccessService internalAccess) throws Exception {
+                                                   InternalAccessService internalAccess,
+                                                   AccessRestrictionService accessRestriction) throws Exception {
         InternalRoleAuthorizationManager rnManagement =
                 new InternalRoleAuthorizationManager(internalAccess, InternalAccessService.RN_MANAGEMENT);
         http
@@ -98,6 +105,8 @@ public class SecurityConfig {
                 // Iza autorizacije: neprijavljen i dalje dobiva 401, a bez prava 403 — zaglavlje se
                 // provjerava tek zahtjevu koji bi inače prošao.
                 .addFilterAfter(new RequiredAjaxHeaderFilter(CSRF_PROTECTED), AuthorizationFilter.class)
+                // Ograničen pristup: sesiju koja ga više nema prekida prije autorizacije.
+                .addFilterBefore(new RestrictedSessionFilter(accessRestriction), AnonymousAuthenticationFilter.class)
                 .exceptionHandling(eh -> eh
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .formLogin(form -> form.disable())

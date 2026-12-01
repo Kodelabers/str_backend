@@ -1,5 +1,6 @@
 package com.str.backend.auth;
 
+import com.str.backend.auth.access.AccessRestrictionService;
 import com.str.backend.auth.dto.LoginRequest;
 import com.str.backend.auth.dto.MeResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,15 +33,21 @@ public class AuthController {
     private final SessionIdentityResolver identityResolver;
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
-    public AuthController(AuthenticationManager authenticationManager, SessionIdentityResolver identityResolver) {
+    private final AccessRestrictionService accessRestriction;
+
+    public AuthController(AuthenticationManager authenticationManager, SessionIdentityResolver identityResolver,
+                          AccessRestrictionService accessRestriction) {
         this.authenticationManager = authenticationManager;
         this.identityResolver = identityResolver;
+        this.accessRestriction = accessRestriction;
     }
 
+    /** Prijava stranih (non-EU) iznajmljivača korisničkim imenom i lozinkom. */
     @PostMapping("/login")
     public ResponseEntity<MeResponse> login(@Valid @RequestBody LoginRequest body,
                                             HttpServletRequest request,
                                             HttpServletResponse response) {
+        accessRestriction.requireForeignAccessAllowed();
         Authentication auth;
         try {
             auth = authenticationManager.authenticate(
