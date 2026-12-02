@@ -7,11 +7,10 @@ import java.util.Set;
 
 /**
  * Ograničen pristup sustavu (produkcija prije javnog puštanja). Prijava i registracija stranih
- * korisnika (bez OIB-a) zatvorene su u oba načina; NIAS prijava prolazi:
+ * korisnika (bez OIB-a) zatvorene su; NIAS prijava prolazi kad vrijedi bar jedno:
  * <ul>
- *   <li>po popisu OIB-a ({@code allowedOibs}), ili</li>
- *   <li>po županiji prebivališta iz OIB sustava ({@code allowedCounty}) — kad je zadana, popis
- *       OIB-a se ne koristi.</li>
+ *   <li>OIB je na popisu ({@code allowedOibs}), ili</li>
+ *   <li>prebivalište po OIB sustavu je u zadanoj županiji ({@code allowedCounty}).</li>
  * </ul>
  *
  * @param enabled       uključuje ograničenje; isključeno znači da nema ograničenja

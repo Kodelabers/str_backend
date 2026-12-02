@@ -23,9 +23,10 @@ import java.util.stream.Collectors;
  * identitet. Odlučuje OIB iz NIAS assertiona, prijava i registracija stranaca odbijaju se na
  * svojim endpointima, a sesiju koja pristup nema prekida {@link RestrictedSessionFilter}.
  *
- * <p><b>Popis OIB-a</b> se provjerava pri prijavi ({@code NiasSamlConfig} success handler).
- * <b>Županija prebivališta</b> ne može ondje: OIB sustav ({@code str-internal-api}) čita našu sesiju
- * iz zajedničke tablice, a nova sesija u nju stiže tek na kraju zahtjeva prijave. Zato je provjerava
+ * <p>Bez županije <b>popis OIB-a</b> se provjerava pri prijavi ({@code NiasSamlConfig} success
+ * handler). Sa županijom prolazi OIB s popisa <b>ili</b> prebivalište u njoj — a županija se ne može
+ * provjeriti pri prijavi: OIB sustav ({@code str-internal-api}) čita našu sesiju iz zajedničke
+ * tablice, a nova sesija u nju stiže tek na kraju zahtjeva prijave. Zato oboje tada provjerava
  * {@link RestrictedSessionFilter} na prvom sljedećem zahtjevu.
  */
 public class AccessRestrictionService {
@@ -69,16 +70,16 @@ public class AccessRestrictionService {
             // WARN, jer je produkcija na razini WARN: bez ovoga se iz loga ne vidi koji je način
             // uključen i što je stiglo iz konfiguracije.
             if (allowedCounty != null) {
-                log.warn("Pristup ograničen: županija prebivališta '{}' (popis od {} OIB-a se ne koristi),"
-                        + " prijava i registracija stranaca zatvorene", props.allowedCounty().trim(),
-                        allowedOibs.size());
+                log.warn("Pristup ograničen: {} OIB-a s popisa ili prebivalište u županiji '{}',"
+                        + " prijava i registracija stranaca zatvorene", allowedOibs.size(),
+                        props.allowedCounty().trim());
             } else {
                 log.warn("Pristup ograničen: dopušteno {} OIB-a, prijava i registracija stranaca zatvorene",
                         allowedOibs.size());
-                long invalid = allowedOibs.stream().filter(oib -> !Oib.isValid(oib)).count();
-                if (invalid > 0) {
-                    log.warn("Pristup ograničen: {} unosa na popisu dopuštenih nije ispravan OIB", invalid);
-                }
+            }
+            long invalid = allowedOibs.stream().filter(oib -> !Oib.isValid(oib)).count();
+            if (invalid > 0) {
+                log.warn("Pristup ograničen: {} unosa na popisu dopuštenih nije ispravan OIB", invalid);
             }
         }
     }
@@ -87,7 +88,7 @@ public class AccessRestrictionService {
         return enabled;
     }
 
-    /** Ograničenje po županiji prebivališta umjesto po popisu OIB-a. */
+    /** Uz popis OIB-a prolazi i svatko s prebivalištem u dopuštenoj županiji. */
     public boolean isCountyMode() {
         return enabled && allowedCounty != null;
     }
@@ -103,7 +104,7 @@ public class AccessRestrictionService {
         if (oib == null || oib.isBlank()) {
             return false;
         }
-        return isCountyMode() || allowedOibs.contains(oib.trim());
+        return isCountyMode() || isListed(oib);
     }
 
     public boolean isForeignAccessAllowed() {
@@ -130,9 +131,22 @@ public class AccessRestrictionService {
         return isCountyMode() && auth instanceof Saml2Authentication;
     }
 
+    /** Je li OIB na popisu dopuštenih — u načinu po županiji prolazi bez upita u OIB sustav. */
+    public boolean isListed(String oib) {
+        return enabled && oib != null && allowedOibs.contains(oib.trim());
+    }
+
     /**
-     * Prebiva li osoba u dopuštenoj županiji. Nepoznata županija (OIB sustav nedostupan, bez
-     * adrese, općina se ne može odrediti) znači odbijanje.
+     * Ključ pod kojim se u sesiji pamti da je OIB prošao provjeru županije. Nosi i županiju: sesije
+     * prežive restart (JDBC), pa ishod za staru županiju ne smije vrijediti nakon promjene env-a.
+     */
+    public String countyCheckKey(String oib) {
+        return oib + "|" + allowedCounty;
+    }
+
+    /**
+     * Prebiva li osoba u dopuštenoj županiji (za OIB koji nije na popisu). Nepoznata županija (OIB
+     * sustav nedostupan, bez adrese, općina se ne može odrediti) znači odbijanje.
      */
     public boolean isResidenceCountyAllowed(String oib) {
         if (!isCountyMode()) {
