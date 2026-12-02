@@ -113,20 +113,31 @@ class RestrictedSessionFilterTest {
 
     private final AtomicInteger countyLookups = new AtomicInteger();
 
+    private AccessRestrictionService countyRestriction(Set<String> listed, Optional<String> residence) {
+        return new AccessRestrictionService(new AccessRestrictionProperties(true, listed, SDZ), oib -> {
+            countyLookups.incrementAndGet();
+            return residence;
+        });
+    }
+
     private MockHttpServletResponse runCounty(String uri, Authentication auth, Optional<String> residence)
+            throws Exception {
+        return runCounty(uri, auth, countyRestriction(Set.of(ALLOWED), residence));
+    }
+
+    private MockHttpServletResponse runCounty(String uri, Authentication auth, AccessRestrictionService restriction)
             throws Exception {
         request.setRequestURI(uri);
         request.setSession(session);
         SecurityContextHolder.getContext().setAuthentication(auth);
         MockHttpServletResponse response = new MockHttpServletResponse();
-        new RestrictedSessionFilter(new AccessRestrictionService(
-                new AccessRestrictionProperties(true, Set.of(ALLOWED), SDZ),
-                oib -> {
-                    countyLookups.incrementAndGet();
-                    return residence;
-                }))
-                .doFilter(request, response, chain);
+        new RestrictedSessionFilter(restriction).doFilter(request, response, chain);
         return response;
+    }
+
+    private static String checkedKey(String oib, String county) {
+        return new AccessRestrictionService(new AccessRestrictionProperties(true, Set.of(), county))
+                .countyCheckKey(oib);
     }
 
     @Test
@@ -136,13 +147,40 @@ class RestrictedSessionFilterTest {
         runCounty("/api/auth/me", auth, Optional.of(SDZ));
 
         assertKept(auth);
-        assertThat(session.getAttribute(RestrictedSessionFilter.COUNTY_CHECKED_OIB)).isEqualTo("12345678903");
+        assertThat(session.getAttribute(RestrictedSessionFilter.COUNTY_CHECKED))
+                .isEqualTo(checkedKey("12345678903", SDZ));
         assertThat(countyLookups).hasValue(1);
     }
 
     @Test
+    void county_listedOib_keptEvenFromOtherCounty_notRemembered() throws Exception {
+        Authentication auth = niasSession(ALLOWED);
+
+        runCounty("/api/auth/me", auth, Optional.of("Grad Zagreb"));
+
+        assertKept(auth);
+        assertThat(countyLookups).hasValue(0);
+        // Popis se ne pamti u sesiji, da micanje s popisa djeluje odmah.
+        assertThat(session.getAttribute(RestrictedSessionFilter.COUNTY_CHECKED)).isNull();
+    }
+
+    @Test
+    void county_oibRemovedFromList_deniedOnNextRequest() throws Exception {
+        Authentication auth = niasSession(ALLOWED);
+        runCounty("/api/auth/me", auth, Optional.of("Grad Zagreb"));
+        assertKept(auth);
+
+        // Isti OIB, popis bez njega (env promijenjen, backend restartan, sesija preživjela u JDBC-u).
+        MockHttpServletResponse response = runCounty("/api/auth/me", auth,
+                countyRestriction(Set.of(), Optional.of("Grad Zagreb")));
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
     void county_rememberedOib_noSecondLookup() throws Exception {
-        session.setAttribute(RestrictedSessionFilter.COUNTY_CHECKED_OIB, "12345678903");
+        session.setAttribute(RestrictedSessionFilter.COUNTY_CHECKED, checkedKey("12345678903", SDZ));
         Authentication auth = niasSession("12345678903");
 
         runCounty("/api/auth/me", auth, Optional.empty());
@@ -152,8 +190,19 @@ class RestrictedSessionFilterTest {
     }
 
     @Test
+    void county_rememberedUnderOtherCounty_checkedAgain() throws Exception {
+        // Zapamćeno dok je u env-u bila druga županija.
+        session.setAttribute(RestrictedSessionFilter.COUNTY_CHECKED, checkedKey("12345678903", "Grad Zagreb"));
+
+        MockHttpServletResponse response = runCounty("/api/auth/me", niasSession("12345678903"), Optional.of("Grad Zagreb"));
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(countyLookups).hasValue(1);
+    }
+
+    @Test
     void county_rememberedForOtherOib_checkedAgain() throws Exception {
-        session.setAttribute(RestrictedSessionFilter.COUNTY_CHECKED_OIB, ALLOWED);
+        session.setAttribute(RestrictedSessionFilter.COUNTY_CHECKED, checkedKey("69771812341", SDZ));
 
         MockHttpServletResponse response = runCounty("/api/auth/me", niasSession("12345678903"), Optional.of("Grad Zagreb"));
 

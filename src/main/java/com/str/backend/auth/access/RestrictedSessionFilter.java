@@ -25,8 +25,9 @@ import java.nio.charset.StandardCharsets;
  * prijavi ({@code NiasSamlConfig}) ih ne vidi. Zahtjev nastavlja kao anoniman: zaštićeni endpoint
  * vraća 401 (a ponovna NIAS prijava vodi na stranicu odbijenog pristupa), javni radi normalno.
  *
- * <p><b>Županija prebivališta:</b> provjerava se na prvom zahtjevu nakon NIAS prijave (pri samoj
- * prijavi OIB sustav sesiju još ne vidi), a ishod se pamti u sesiji uz OIB. Odbijenom se sesija
+ * <p><b>Županija prebivališta</b> (uz koju i dalje prolazi OIB s popisa): provjerava se na prvom
+ * zahtjevu nakon NIAS prijave (pri samoj prijavi OIB sustav sesiju još ne vidi), a ishod se pamti u
+ * sesiji uz OIB. Odbijenom se sesija
  * poništava i odgovara se izravno — poziv iz frontenda dobiva 403 s {@code detail=access.restricted},
  * po kojem frontend vodi na {@code /access-denied}; navigacija preglednika preusmjerenje onamo.
  * Zahtjev se ne pušta dalje
@@ -38,8 +39,8 @@ import java.nio.charset.StandardCharsets;
  */
 public class RestrictedSessionFilter extends OncePerRequestFilter {
 
-    /** OIB kojem je županija prebivališta već potvrđena u ovoj sesiji. */
-    static final String COUNTY_CHECKED_OIB = RestrictedSessionFilter.class.getName() + ".countyCheckedOib";
+    /** OIB i županija za koje je prebivalište već potvrđeno u ovoj sesiji (v. countyCheckKey). */
+    static final String COUNTY_CHECKED = RestrictedSessionFilter.class.getName() + ".countyChecked";
 
     private static final Logger log = LoggerFactory.getLogger(RestrictedSessionFilter.class);
 
@@ -68,15 +69,21 @@ public class RestrictedSessionFilter extends OncePerRequestFilter {
 
     private boolean countyAllowed(HttpServletRequest request, Authentication auth) {
         String oib = NiasOibExtractor.extractOib(auth).orElse(null);
+        // Popis se provjerava na svakom zahtjevu i ne pamti se: OIB maknut s popisa gubi pristup
+        // odmah, a ne tek kad sesija istekne.
+        if (accessRestriction.isListed(oib)) {
+            return true;
+        }
         HttpSession session = request.getSession(false);
-        if (oib != null && session != null && oib.equals(session.getAttribute(COUNTY_CHECKED_OIB))) {
+        String key = accessRestriction.countyCheckKey(oib);
+        if (session != null && key.equals(session.getAttribute(COUNTY_CHECKED))) {
             return true;
         }
         if (!accessRestriction.isResidenceCountyAllowed(oib)) {
             return false;
         }
         if (session != null) {
-            session.setAttribute(COUNTY_CHECKED_OIB, oib);
+            session.setAttribute(COUNTY_CHECKED, key);
         }
         return true;
     }

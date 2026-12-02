@@ -6,6 +6,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -74,7 +75,41 @@ class AccessRestrictionServiceTest {
     }
 
     @Test
-    void countyMode_replacesOibList_everyOibMayGoToNias() {
+    void countyMode_listedOib_allowedFromAnyCounty_withoutLookup() {
+        AtomicInteger lookups = new AtomicInteger();
+        AccessRestrictionService s = new AccessRestrictionService(
+                new AccessRestrictionProperties(true, Set.of(ALLOWED), "Splitsko-dalmatinska"),
+                oib -> {
+                    lookups.incrementAndGet();
+                    return Optional.of("Grad Zagreb");
+                });
+
+        assertThat(s.isListed(ALLOWED)).isTrue();
+        assertThat(s.isListed(OTHER)).isFalse();
+        assertThat(lookups).hasValue(0);
+        // Nije na popisu, a prebivalište je izvan županije → odbijen.
+        assertThat(s.isResidenceCountyAllowed(OTHER)).isFalse();
+        assertThat(lookups).hasValue(1);
+    }
+
+    @Test
+    void countyCheckKey_carriesCounty() {
+        // Ishod zapamćen u sesiji za jednu županiju ne smije vrijediti nakon promjene env-a.
+        assertThat(countyService("Splitsko-dalmatinska", Optional.empty()).countyCheckKey(OTHER))
+                .isNotEqualTo(countyService("Zadarska", Optional.empty()).countyCheckKey(OTHER));
+        assertThat(countyService("Splitsko-dalmatinska", Optional.empty()).countyCheckKey(OTHER))
+                .isEqualTo(countyService("SPLITSKO-DALMATINSKA županija", Optional.empty()).countyCheckKey(OTHER));
+    }
+
+    @Test
+    void listMode_isListedFollowsList_disabledListsNobody() {
+        assertThat(service(true, Set.of(ALLOWED)).isListed(ALLOWED)).isTrue();
+        assertThat(service(true, Set.of(ALLOWED)).isListed(null)).isFalse();
+        assertThat(service(false, Set.of(ALLOWED)).isListed(ALLOWED)).isFalse();
+    }
+
+    @Test
+    void countyMode_everyOibMayGoToNias() {
         AccessRestrictionService s = countyService("Splitsko-dalmatinska županija", Optional.empty());
 
         assertThat(s.isCountyMode()).isTrue();
